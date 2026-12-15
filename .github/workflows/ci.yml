@@ -15,7 +15,15 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg
+          sudo apt-get install -y ffmpeg curl
+
+      - name: Install deep-filter CLI (DeepFilterNet3)
+        run: |
+          sudo curl -fsSL -L \
+            "https://github.com/Rikorose/DeepFilterNet/releases/download/v0.5.6/deep-filter-0.5.6-x86_64-unknown-linux-musl" \
+            -o /usr/local/bin/deep-filter
+          sudo chmod +x /usr/local/bin/deep-filter
+          deep-filter --version
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable

@@ -578,6 +578,10 @@ fn test_speech_fillers_retakes_srt_and_shotlist() {
 #[test]
 fn test_denoise_with_deep_filter() {
     let tools = ToolPaths::resolve().unwrap();
+    if tools.deep_filter.is_none() && std::env::var("CI").is_err() {
+        eprintln!("skipping test_denoise_with_deep_filter: deep-filter not found (run ./scripts/fetch-ffmpeg.sh)");
+        return;
+    }
     assert!(tools.deep_filter.is_some(), "deep-filter sidecar must be available");
     let td = TempDir::new("denoise");
     let cancel = AtomicBool::new(false);

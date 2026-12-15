@@ -81,3 +81,11 @@ roughcut ~/Movies/shooting --lite --no-fcpxml
 # Vertikal 9:16 1080p + normalisasi audio -14 LUFS + denoise DeepFilterNet
 roughcut ~/Movies/shooting --orientation vertical --resolution 1080p --fit crop --loudnorm --denoise
 ```
+
+---
+
+## Kontribusi & Lisensi
+
+Kontribusi dari developer lain sangat terbuka! Silakan baca panduan lengkap fork, setup test, dan Pull Request di [CONTRIBUTING.md](CONTRIBUTING.md).
+
+Proyek ini dirilis di bawah lisensi [MIT](LICENSE).
