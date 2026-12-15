@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "roughcut-machine"
+version = "2.0.0"
+description = "Automatic rough cuts: compile clips, cut pauses/fillers/retakes/bad footage, render + DaVinci FCPXML + SRT"
+requires-python = ">=3.10"
+dependencies = [
+  "opencv-python-headless>=4.8",
+  "numpy",
+  "mcp>=1.2",
+  "google-genai>=1.0",
+  "mlx-whisper>=0.4; sys_platform == 'darwin' and platform_machine == 'arm64'",
+]
+
+[project.scripts]
+roughcut = "roughcut.cli:main"
+roughcut-mcp = "roughcut.mcp_server:main"
+
+[tool.setuptools]
+packages = ["roughcut"]

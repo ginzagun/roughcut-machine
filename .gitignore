@@ -1,0 +1,36 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+
+# Rust / Tauri / Node
+app/target/
+app/node_modules/
+app/src-tauri/gen/
+
+# Large sidecar binaries & built installers
+app/src-tauri/binaries/*
+!app/src-tauri/binaries/.gitkeep
+bin/auto-editor
+*.dmg
+*.app/
+*.AppImage
+*.deb
+
+# Local IDE / agent workspaces, OS junk, secrets & sample media
+.DS_Store
+.env
+.env.*
+.agents/
+.claude/
+*.mp4
+*.mov
+*.mkv
+*.wav
+*.srt

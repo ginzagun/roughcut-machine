@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Roughcut Machine v2</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="container">
+    <header class="topbar">
+      <div>
+        <h1>Roughcut Machine <span class="v2-pill">v2</span></h1>
+        <p class="subtitle">Offline + Gemini Transcribe 1 · MP4 Hemat Tajam + SRT + Shotlist Headless</p>
+      </div>
+      <span id="env-badge" class="badge">Memeriksa engine…</span>
+    </header>
+
+    <section id="drop-zone" class="drop-zone">
+      <div class="drop-icon">✂️</div>
+      <div id="drop-title" class="drop-title">Seret Folder Rekaman atau File Video ke Sini</div>
+      <div id="drop-sub" class="drop-sub">Mode Offline berjalan 100% lokal · Mode Gemini mengirim audio MP3 ringan ke Google AI</div>
+      <div class="drop-actions">
+        <button id="btn-pick-folder" type="button" class="btn-secondary">Pilih Folder…</button>
+        <button id="btn-pick-files" type="button" class="btn-secondary">Pilih Video…</button>
+        <button id="btn-clear" type="button" class="btn-link hidden">Bersihkan</button>
+      </div>
+    </section>
+
+    <section class="card options-grid">
+      <div class="row-2">
+        <label class="field">
+          <span>Mode Transkrip</span>
+          <select id="opt-engine">
+            <option value="gemini" selected>Gemini Transcribe 1 (Online — SRT + Filler/Retake + Pembicara)</option>
+            <option value="silence">Offline Cepat (Tanpa Internet)</option>
+          </select>
+        </label>
+
+        <label class="field">
+          <span>Kualitas Output</span>
+          <select id="opt-codec">
+            <option value="hevc">Hemat Tajam (H.265 — Rekomendasi)</option>
+            <option value="h264">Universal (H.264)</option>
+          </select>
+        </label>
+      </div>
+
+      <div id="gemini-panel" class="gemini-panel hidden">
+        <div class="row-2">
+          <label class="field">
+            <span>Gemini API Key</span>
+            <input id="inp-gemini-key" type="password" placeholder="Kosongkan jika GEMINI_API_KEY sudah ada di env / ~/.env" autocomplete="off" />
+          </label>
+          <label class="field">
+            <span>Bahasa Bicara</span>
+            <select id="opt-lang">
+              <option value="id">Indonesia (id)</option>
+              <option value="auto">Otomatis (93 bahasa)</option>
+              <option value="ar">Arab (ar)</option>
+              <option value="id,ar">Indonesia + Arab (id,ar)</option>
+              <option value="en">Inggris (en)</option>
+            </select>
+          </label>
+        </div>
+        <div class="checks-wrap">
+          <label class="check"><input type="checkbox" id="chk-diarize" checked /> Deteksi Pembicara (Diarization)</label>
+          <label class="check"><input type="checkbox" id="chk-fillers" checked /> Buang filler ("eee/emm/anu")</label>
+          <label class="check"><input type="checkbox" id="chk-retakes" checked /> Buang retake (ambil take terakhir)</label>
+          <label class="check"><input type="checkbox" id="chk-sentence" /> Potong antar kalimat saja</label>
+        </div>
+      </div>
+
+      <div class="row-3">
+        <label class="field">
+          <span>Orientasi</span>
+          <select id="opt-orientation">
+            <option value="source">Ikuti Asli</option>
+            <option value="horizontal">Horizontal (16:9)</option>
+            <option value="vertical">Vertikal (9:16)</option>
+            <option value="square">Persegi (1:1)</option>
+          </select>
+        </label>
+
+        <label class="field">
+          <span>Ukuran Video</span>
+          <select id="opt-resolution">
+            <option value="source">Ikuti Asli</option>
+            <option value="4k">4K (2160p)</option>
+            <option value="1080p">1080p Full HD</option>
+            <option value="720p">720p HD</option>
+          </select>
+        </label>
+
+        <label class="field">
+          <span>Penyesuaian Klip Campur</span>
+          <select id="opt-fit">
+            <option value="pad">Utuh / Bar Hitam (Pad)</option>
+            <option value="crop">Penuhi Layar (Crop)</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="row-2">
+        <label class="field">
+          <span>Jeda Maksimal</span>
+          <select id="opt-pause">
+            <option value="0.35">Rapat (0,35 dtk)</option>
+            <option value="0.60" selected>Normal (0,6 dtk)</option>
+            <option value="1.00">Santai (1,0 dtk)</option>
+          </select>
+        </label>
+
+        <div class="checks-group">
+          <div class="group-label">Filter Otomatis</div>
+          <div class="checks-wrap">
+            <label class="check"><input type="checkbox" id="chk-dedup" checked /> Duplikat</label>
+            <label class="check"><input type="checkbox" id="chk-black" checked /> Blank</label>
+            <label class="check"><input type="checkbox" id="chk-blur" checked /> Blur</label>
+            <label class="check"><input type="checkbox" id="chk-shaky" checked /> Goyang</label>
+            <label class="check"><input type="checkbox" id="chk-unpurpose" checked /> Shot gagal</label>
+          </div>
+        </div>
+      </div>
+
+      <div class="checks-group">
+        <div class="group-label">Produk Turunan &amp; Audio</div>
+        <div class="checks-wrap">
+          <label class="check"><input type="checkbox" id="chk-shotlist" checked /> Shotlist Headless (.json/.md)</label>
+          <label class="check"><input type="checkbox" id="chk-srt" checked /> Subtitle SRT</label>
+          <label class="check"><input type="checkbox" id="chk-denoise" /> Denoise (DeepFilterNet)</label>
+          <label class="check"><input type="checkbox" id="chk-fcpxml" /> Export FCPXML DaVinci</label>
+          <label class="check"><input type="checkbox" id="chk-loudnorm" /> -14 LUFS</label>
+          <label class="check"><input type="checkbox" id="chk-reveal" checked /> Buka folder saat selesai</label>
+        </div>
+      </div>
+    </section>
+
+    <section class="action-bar">
+      <div id="idle-actions" class="action-row">
+        <button id="btn-start" type="button" class="btn-primary" disabled>Mulai Roughcut v2</button>
+        <button id="btn-open-out" type="button" class="btn-secondary hidden">Buka Folder Hasil</button>
+      </div>
+
+      <div id="run-actions" class="action-row hidden">
+        <div class="progress-wrap">
+          <div class="progress-head">
+            <span id="stage-text">Menyiapkan…</span>
+            <span id="progress-meta" class="mono">0% · 0:00</span>
+          </div>
+          <progress id="progress-bar" max="1" value="0"></progress>
+        </div>
+        <button id="btn-cancel" type="button" class="btn-danger">Batalkan</button>
+      </div>
+    </section>
+
+    <section id="result-banner" class="result-banner hidden"></section>
+
+    <section class="log-section">
+      <pre id="log-box" class="log-box">Pilih atau seret folder rekaman untuk mulai Roughcut Machine v2.</pre>
+    </section>
+  </main>
+
+  <script src="main.js"></script>
+</body>
+</html>
