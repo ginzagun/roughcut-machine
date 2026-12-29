@@ -52,23 +52,23 @@ class Settings:
 
 
 def detect_silence_black(
-    clip: Clip, s: Settings, audio_src: Path | None = None
+    clip: Clip, s: Settings, audio_src: Path | None = None, skip_audio: bool = False
 ) -> tuple[list[tuple[float, float]], list[tuple[float, float]]]:
     """One decode pass: silencedetect on audio (denoised if given), blackdetect on video."""
     cmd = ["ffmpeg", "-hide_banner", "-nostats"]
     if platform.system() == "Darwin":
         cmd += ["-hwaccel", "videotoolbox"]
     cmd += ["-i", str(clip.path)]
-    if audio_src:
+    if audio_src and not skip_audio:
         cmd += ["-i", str(audio_src)]
-    if clip.has_audio:
+    if clip.has_audio and not skip_audio:
         if audio_src:
             cmd += ["-map", "1:a"]
         cmd += ["-af", f"silencedetect=noise={s.silence_db}dB:d=0.25"]
     else:
         cmd += ["-an"]
     if clip.has_video and s.remove_black:
-        if audio_src:
+        if audio_src and not skip_audio:
             cmd += ["-map", "0:v"]
         cmd += ["-vf", "blackdetect=d=0.4:pix_th=0.10"]
     else:
@@ -77,17 +77,18 @@ def detect_silence_black(
     err = subprocess.run(cmd, capture_output=True, text=True).stderr
 
     silences, cur = [], None
-    for m in re.finditer(r"silence_(start|end): (-?[\d.]+)", err):
-        t = max(0.0, float(m.group(2)))
-        if m.group(1) == "start":
-            cur = t
-        elif cur is not None:
-            silences.append((cur, t))
-            cur = None
-    if cur is not None:
-        silences.append((cur, clip.duration))
-    if not clip.has_audio:
-        silences = [(0.0, clip.duration)]
+    if not skip_audio:
+        for m in re.finditer(r"silence_(start|end): (-?[\d.]+)", err):
+            t = max(0.0, float(m.group(2)))
+            if m.group(1) == "start":
+                cur = t
+            elif cur is not None:
+                silences.append((cur, t))
+                cur = None
+        if cur is not None:
+            silences.append((cur, clip.duration))
+        if not clip.has_audio:
+            silences = [(0.0, clip.duration)]
 
     blacks = [(float(a), float(b)) for a, b in
               re.findall(r"black_start:([\d.]+) black_end:([\d.]+)", err)]
@@ -118,6 +119,47 @@ def _bad_runs(times: list[float], bad: list[bool], win: float, dur: float,
     return iv
 
 
+def _tail_swing_onset(delta: list[float], fps: float) -> int | None:
+    span = round(fps)
+    if len(delta) < 2 * span or span < 2:
+        return None
+    split = len(delta) - span
+    first = max(span, split - span)
+    for start in range(first, len(delta) - 1):
+        anchor = min(start, split)
+        prior = sorted(delta[anchor - span:anchor])
+        baseline = prior[span // 2]
+        tail = delta[start:]
+        if start < split:
+            strong = any(d >= 30.0 for d in tail[:5])
+            sustained = all(d >= max(1.8 * baseline, 17.0) for d in tail[:3])
+            if not strong or not sustained or any(d < 12.0 for d in tail):
+                continue
+        else:
+            threshold = max(2.1 * baseline, 17.0)
+            if min(tail[0], tail[1]) < threshold or max(tail[0], tail[1]) < 24.0:
+                continue
+        onset = start
+        while onset > first and delta[onset - 1] > max(baseline * 1.4, 9.0):
+            onset -= 1
+        return onset
+    return None
+
+
+def stop_swing(delta: list[float], fps: float, duration: float) -> tuple[float, float] | None:
+    onset = _tail_swing_onset(delta, fps)
+    if onset is None:
+        return None
+    return (max(0.0, (onset - 0.5) / fps), duration)
+
+
+def start_swing(delta: list[float], fps: float, duration: float) -> tuple[float, float] | None:
+    onset = _tail_swing_onset(list(reversed(delta)), fps)
+    if onset is None:
+        return None
+    return (0.0, min(duration, (len(delta) - onset + 0.5) / fps))
+
+
 def detect_bad_footage(clip: Clip, s: Settings, fps: int = 10, width: int = 216) -> dict:
     """One low-res decode pass over a clip: camera shake/whip (optical flow) + blur + unpurpose.
 
@@ -143,6 +185,10 @@ def detect_bad_footage(clip: Clip, s: Settings, fps: int = 10, width: int = 216)
                             stderr=subprocess.DEVNULL)
     fs = W * H * 3
     rows, prev = [], None   # (t, dx%, dy%, sharp, mean_y, std_y, pct_blown, mean_r, mean_g, mean_b, edge_ratio)
+    swing_step = max(1, round(fps / 6))
+    swing_fps = fps / swing_step
+    delta: list[float] = []
+    prev_swing_y = None
     i = 0
     while True:
         buf = proc.stdout.read(fs)
@@ -151,6 +197,10 @@ def detect_bad_footage(clip: Clip, s: Settings, fps: int = 10, width: int = 216)
         rgb = np.frombuffer(buf, np.uint8).reshape(H, W, 3)
         g = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
         gf = g.astype(np.float32)
+        if s.remove_shaky and i % swing_step == 0:
+            if prev_swing_y is not None:
+                delta.append(float(np.abs(gf - prev_swing_y).mean()))
+            prev_swing_y = gf.copy()
         mean_y = float(gf.mean())
         std_y = float(gf.std())
         pct_blown = float((g >= 245).mean())
@@ -232,8 +282,17 @@ def detect_bad_footage(clip: Clip, s: Settings, fps: int = 10, width: int = 216)
 
     avg_motion = float(np.mean([w["motion"] for w in win_stats])) if win_stats else 0.0
     motion_level = "static" if avg_motion < 0.6 else ("smooth" if avg_motion < 2.5 else "dynamic")
+    shaky_cuts = _bad_runs(times, shaky_flags, 1.0, clip.duration, s.shake_min_len, 1.0, unsettled)
+    if s.remove_shaky and delta:
+        head_sw = start_swing(delta, swing_fps, clip.duration)
+        tail_sw = stop_swing(delta, swing_fps, clip.duration)
+        if head_sw:
+            shaky_cuts.append(head_sw)
+        if tail_sw:
+            shaky_cuts.append(tail_sw)
+        shaky_cuts = merge(shaky_cuts)
     return {
-        "shaky": _bad_runs(times, shaky_flags, 1.0, clip.duration, s.shake_min_len, 1.0, unsettled),
+        "shaky": shaky_cuts,
         "blur": _bad_runs(times, blur_flags, 1.0, clip.duration, 1.0, 0.5),
         "overexposed": _bad_runs(times, overexp_flags, 1.0, clip.duration, 1.0, 0.5),
         "dark": _bad_runs(times, dark_flags, 1.0, clip.duration, 1.0, 0.5),
@@ -450,9 +509,35 @@ def fill_uncovered_speech(an: ClipAnalysis, s: Settings, min_len: float = 1.5) -
     return len(added)
 
 
-def finalize_keep(an: ClipAnalysis, s: Settings) -> None:
+def finalize_keep(an: ClipAnalysis, s: Settings, engine: str = "auto") -> None:
     dur = an.clip.duration
-    min_seg = min(s.min_segment, 0.15) if an.kind == "speech" else s.min_segment
+    if engine == "stockshot":
+        bad: list[tuple[float, float]] = []
+        if s.remove_black:
+            bad += an.blacks
+        if s.remove_blur:
+            bad += an.blurs
+        if s.remove_shaky:
+            bad += an.shakes
+        if s.remove_unpurpose:
+            bad += an.overexposed + an.dark + an.finger_covered + an.flat_empty
+        bad += [(a, b) for a, b, _ in an.ai_rejects]
+        minimum = max(s.broll_orphan, s.min_segment)
+        base = [(s.broll_trim, dur - s.broll_trim)] if dur > 2.0 * s.broll_trim else [(0.0, dur)]
+        clean = subtract(base, merge(bad))
+        candidates = [(a, b) for a, b in clean if b - a >= minimum]
+        if candidates:
+            best = max(candidates, key=lambda iv: iv[1] - iv[0])
+            an.keep = [best]
+            an.kind = "broll"
+        else:
+            an.keep = []
+            an.kind = "dropped"
+            an.note = f"Tidak ada stokshot utuh minimal {minimum:.2f} dtk"
+        return
+
+    has_asr_words = any(w["status"] == "keep" and w.get("text") for w in an.words)
+    min_seg = min(s.min_segment, 0.15) if (an.kind == "speech" and has_asr_words) else s.min_segment
     if an.kind == "speech":
         keep = speech_keep(an.words, dur, s)
         if s.remove_unpurpose:

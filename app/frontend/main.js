@@ -22,6 +22,7 @@ const PERSIST_IDS = [
   "opt-orientation",
   "opt-resolution",
   "opt-fit",
+  "opt-sort",
   "opt-pause",
   "chk-dedup",
   "chk-black",
@@ -37,6 +38,23 @@ const PERSIST_IDS = [
 ];
 
 function syncGeminiPanel() {
+  const stock = el("opt-engine").value === "stockshot";
+  const shakyOn = el("chk-shaky").checked;
+  el("opt-pause").disabled = isRunning || stock;
+  el("chk-srt").disabled = isRunning || stock;
+  const note = el("stock-note");
+  note.hidden = !stock;
+  if (stock) {
+    if (!shakyOn) {
+      note.textContent = "⚠ Aktifkan filter Goyang agar ayunan awal/akhir kamera ikut dipangkas.";
+      note.classList.add("warn");
+    } else {
+      note.textContent = "Minimal 2,5 detik per klip (abaikan jeda audio). Filter Goyang memangkas ayunan awal/akhir.";
+      note.classList.remove("warn");
+    }
+  } else {
+    note.classList.remove("warn");
+  }
   const isGemini = el("opt-engine").value === "gemini";
   el("gemini-panel").classList.toggle("hidden", !isGemini);
 }
@@ -126,6 +144,7 @@ function setRunningUI(running) {
   }
   el("btn-start").disabled = running || selectedInputs.length === 0;
 
+  syncGeminiPanel();
   if (running) {
     startTime = Date.now();
     el("progress-bar").value = 0;
@@ -168,9 +187,9 @@ function buildSettings() {
     loudnorm: el("chk-loudnorm").checked,
     render_video: true,
     write_fcpxml: el("chk-fcpxml").checked,
-    write_srt: el("chk-srt").checked,
+    write_srt: el("opt-engine").value !== "stockshot" && el("chk-srt").checked,
     write_shotlist: el("chk-shotlist").checked,
-    sort: "time",
+    sort: el("opt-sort").value,
   };
 }
 
@@ -182,7 +201,7 @@ async function init() {
     const evt = node.tagName === "INPUT" && node.type === "password" ? "input" : "change";
     node.addEventListener(evt, () => {
       savePref(id);
-      if (id === "opt-engine") syncGeminiPanel();
+      if (id === "opt-engine" || id === "chk-shaky") syncGeminiPanel();
     });
   }
 

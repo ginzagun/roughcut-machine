@@ -47,7 +47,9 @@ def write_fcpxml(segments: list[dict], clips: list[Clip], out: Path, name: str,
         tc_f = round(c.timecode_start * c.fps)
         max_end = max(round(s["start"] * c.fps) + math.ceil(Fraction(s["frames"]) / fps * c.fps)
                       for s in segments if s["clip_idx"] == ci)
-        dur_f = max(1, math.ceil(c.duration * c.fps), max_end)
+        exact_f = c.duration * float(c.fps)
+        base_f = round(exact_f) if abs(exact_f - round(exact_f)) < 0.05 else math.ceil(exact_f)
+        dur_f = max(1, base_f, max_end)
         src = "file://" + quote(c.path.as_posix())
         res.append(
             f'    <asset id="{aid}" name="{escape(c.path.name)}" start="{_t(tc_f, c.fps)}" '

@@ -12,7 +12,7 @@ Ditambah opsional **`*_roughcut.fcpxml`** (timeline DaVinci Resolve) dan **`*_re
 
 ## Arsitektur Repo
 
-- **`app/` — Standalone Desktop + CLI (Rust + Tauri v2, v2.0.0)**: aplikasi utama lintas-platform (`macOS Apple Silicon` & `Linux`) yang membundel `ffmpeg`, `ffprobe`, dan `deep-filter` statis di dalam `.dmg`/`.AppImage`/`.deb`. Mendukung mode **Offline** (deteksi jeda/blur/blank/goyang/unpurpose/duplikat + DeepFilterNet denoise) dan mode **Online `gemini-transcribe-1`** (hapus filler & retake, SRT pembicara, Shotlist).
+- **`app/` — Standalone Desktop + CLI (Rust + Tauri v2, v2.1.0)**: aplikasi utama lintas-platform (`macOS Apple Silicon` & `Linux`) yang membundel `ffmpeg`, `ffprobe`, dan `deep-filter` statis di dalam `.dmg`/`.AppImage`/`.deb`. Mendukung mode **Stokshot** (`--engine stockshot`, 1 bagian visual bersih terpanjang ≥ 2,5 dtk + pangkas ayunan awal/akhir), mode **Offline Jeda Audio** (`--engine silence`), dan mode **Online `gemini-transcribe-1`** (hapus filler & retake, SRT pembicara, Shotlist).
 - **`roughcut/` — Python v2 CLI & MCP Server**: CLI Python (`roughcut`) dan MCP server (`roughcut-mcp`) dengan dukungan `mlx-whisper` (Apple Silicon lokal) maupun `gemini-transcribe-1` (via `google-genai`).
 
 ---
@@ -23,7 +23,7 @@ Ditambah opsional **`*_roughcut.fcpxml`** (timeline DaVinci Resolve) dan **`*_re
 - **Jeda panjang** (default > 0,45 detik) & potong antar kalimat.
 - **Filler** (`eee`, `emm`, `hmm`, `anu`) & **Retake** (take awal dibuang, **take terakhir** dipakai).
 - **Layar blank/hitam**, **blur**, **klip ketekan** (< 0,8 detik), & **"kata hantu"** transkrip.
-- **B-roll goyang/terayun ≥ 3 detik** (optical flow / frame motion).
+- **B-roll goyang/terayun ≥ 3 detik** & **ayunan awal/akhir kamera** (saat mulai/berhenti merekam, jika filter **Goyang** aktif).
 - **Shot *unpurpose***: terlalu silau (*overexposed*), terlalu gelap, lensa tertutup jari, dan bidang polos kosong (langit/lantai/tembok).
 
 ---
@@ -31,7 +31,7 @@ Ditambah opsional **`*_roughcut.fcpxml`** (timeline DaVinci Resolve) dan **`*_re
 ## Download Installer Siap Pakai (macOS `.dmg`)
 
 Unduh installer macOS Apple Silicon (`.dmg`) langsung dari halaman **GitHub Releases** di repo ini:
-- **`Roughcut Machine v2_2.0.0_aarch64.dmg`** (`v2.0.0`) — Standalone Rust + Tauri v2 lengkap dengan `gemini-transcribe-1`, DeepFilterNet denoise, SRT, Shotlist, dan mode offline.
+- **`Roughcut Machine v2_2.1.0_aarch64.dmg`** (`v2.1.0`) — Standalone Rust + Tauri v2 lengkap dengan mode **Stokshot** (1 bagian utuh per klip + pangkas ayunan awal/akhir), **Urutan Klip** (`Waktu Rekam` / `Nama File`), `gemini-transcribe-1`, DeepFilterNet denoise, SRT, Shotlist, dan FCPXML akurat.
 - **`Roughcut Machine (Offline)_0.2.0_aarch64.dmg`** (`v0.2.0-offline`) — Versi offline ringan tanpa AI/API key.
 
 **Catatan buka pertama kali di macOS (Gatekeeper, karena belum notarized Apple Developer ID):**
@@ -74,6 +74,9 @@ python3 -m venv .venv
 # Proses folder rekaman dengan Gemini Transcribe 1 + HEVC + SRT + Shotlist
 export GEMINI_API_KEY="your-key"
 roughcut ~/Movies/wawancara --engine gemini --lang id --codec hevc
+
+# Mode stokshot (1 bagian bersih utuh ≥ 2,5 dtk per klip, urut nama file saat jam kamera reset)
+roughcut ~/Movies/stokshot --engine stockshot --sort name --fcpxml
 
 # Mode cepat tanpa transkrip (tetap buang duplikat/goyang/unpurpose/jeda)
 roughcut ~/Movies/shooting --lite --no-fcpxml

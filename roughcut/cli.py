@@ -17,8 +17,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("inputs", nargs="+", help="file video atau folder")
     p.add_argument("-o", "--output", help="folder output (default: <folder input>/roughcut)")
     p.add_argument("-n", "--name", help="nama hasil")
-    p.add_argument("--engine", default="auto", choices=["auto", "mlx", "gemini", "silence"],
-                   help="auto (mlx->silence), mlx (Whisper lokal), gemini (gemini-transcribe-1 online), silence")
+    p.add_argument("--engine", default="auto", choices=["auto", "mlx", "gemini", "silence", "stockshot"],
+                   help="auto (mlx->silence), mlx (Whisper lokal), gemini (gemini-transcribe-1 online), "
+                        "silence (jeda audio), stockshot (1 bagian visual utuh per klip, offline)")
     p.add_argument("--model", help="model mlx-whisper atau Gemini (default large-v3-turbo / gemini-transcribe-1)")
     p.add_argument("--lang", default="id", help="bahasa (id/ar/en/id,ar/..., 'auto' = deteksi otomatis)")
     p.add_argument("--gemini-api-key", help="API key Google Gemini (opsional, default pakai GEMINI_API_KEY env)")

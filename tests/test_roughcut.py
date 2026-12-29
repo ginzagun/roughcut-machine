@@ -583,7 +583,7 @@ class V2Tests(unittest.TestCase):
                 [str(work)], output_dir=str(work / "out"),
                 transcriber=words_fn, codec="hevc", render_video=True, shotlist=True,
             )
-            self.assertEqual(rep["version"], "2.0.0")
+            self.assertEqual(rep["version"], "2.1.0")
             self.assertEqual(rep["duplicates_removed"], 1)
             self.assertGreater(rep["bytes_in"], 0)
             self.assertGreater(rep["bytes_out"], 0)
@@ -645,3 +645,57 @@ def test_lite_keeps_speech_whisper_missed():
     from dataclasses import replace
     keep = A.speech_keep(an.words, 20.0, replace(s, sentence_aware=True, sentence_pause=0.6, phrase_pause=1.8))
     assert any(a <= 8.5 and b >= 13.5 for a, b in keep)
+
+
+def test_python_stockshot_mode_and_swing_detectors():
+    from types import SimpleNamespace
+    from roughcut import analyze as A
+
+    # Stockshot ignores ambient silence gaps and keeps one longest clean segment >= 2.5s
+    s = A.Settings()
+    an = A.ClipAnalysis(clip=SimpleNamespace(duration=9.6))
+    an.silences = [(0.0, 2.0), (2.4, 7.0), (7.4, 9.6)]
+    an.blacks = [(3.5, 4.0)]
+    an.shakes = [(8.7, 9.6)]
+    A.finalize_keep(an, s, engine="stockshot")
+    assert an.kind == "broll"
+    assert an.keep == [(4.0, 8.7)]
+
+    # Start & stop swing detectors
+    delta_tail = [3.0] * 34
+    delta_tail[32] = 41.0
+    assert A.stop_swing(delta_tail, 6.0, 5.76) is None
+    delta_tail[31] = 32.0
+    delta_tail[33] = 21.0
+    st, en = A.stop_swing(delta_tail, 6.0, 5.76)
+    assert 5.0 <= st <= 5.3 and en == 5.76
+
+    delta_head = [3.0] * 34
+    delta_head[0] = 24.0
+    delta_head[1] = 35.0
+    delta_head[2] = 28.0
+    hst, hen = A.start_swing(delta_head, 6.0, 5.76)
+    assert hst == 0.0 and 0.4 <= hen <= 1.0
+    assert A.start_swing([31.0] * 34, 6.0, 5.76) is None
+
+    # Silence mode (no real ASR words) must honor min_segment instead of clamping to 0.15s
+    an_sil = A.ClipAnalysis(clip=SimpleNamespace(duration=5.0), kind="speech")
+    an_sil.words = [{"start": 1.0, "end": 1.25, "text": "", "status": "keep"}]
+    A.finalize_keep(an_sil, A.Settings(pad_before=0.0, pad_after=0.0, min_segment=0.35), engine="silence")
+    assert an_sil.kind == "dropped" and an_sil.keep == []
+
+
+def test_python_fcpxml_asset_duration_epsilon_rounding():
+    from fractions import Fraction
+    from roughcut.export import write_fcpxml
+    from roughcut.probe import Clip
+    with tempfile.TemporaryDirectory() as td:
+        p = Path(td) / "C0062.MP4"
+        clip = Clip(path=p, duration=17.761, has_video=True, has_audio=True,
+                    width=1920, height=1080, fps=Fraction(25))
+        seg = {"clip_idx": 0, "start": 0.0, "frames": 444}
+        out = Path(td) / "eps.fcpxml"
+        write_fcpxml([seg], [clip], out, "eps", 1920, 1080, Fraction(25))
+        xml = out.read_text(encoding="utf-8")
+        assert 'duration="444/25s"' in xml
+        assert 'duration="445/25s"' not in xml

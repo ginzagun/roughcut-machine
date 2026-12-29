@@ -74,6 +74,9 @@ pub fn fmt_bytes(b: u64) -> String {
 }
 
 fn fmt_dur(t: f64) -> String {
+    if t > 0.0 && t < 10.0 {
+        return format!("0:{t:04.1}");
+    }
     let total = t.round() as i64;
     let m = total / 60;
     let s = total % 60;

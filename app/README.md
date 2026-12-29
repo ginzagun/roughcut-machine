@@ -1,6 +1,6 @@
 # Roughcut Machine v2 (Rust + Tauri v2 — Standalone)
 
-Aplikasi desktop & CLI lintas-platform (**macOS Apple Silicon M1+** dan **Linux**) untuk memeras materi rekaman mentah menjadi **1 file roughcut siap pakai/edit** — mendukung **mode 100% offline** (CV + audio) maupun **mode online `gemini-transcribe-1`** (hapus filler & retake, **SRT**, dan **Headless Shotlist**).
+Aplikasi desktop & CLI lintas-platform (**macOS Apple Silicon M1+** dan **Linux**) untuk memeras materi rekaman mentah menjadi **1 file roughcut siap pakai/edit** — mendukung **mode Stokshot** (`--engine stockshot`, 1 bagian visual bersih utuh per klip), **mode Potong Jeda Audio** (`--engine silence`), maupun **mode online `gemini-transcribe-1`** (hapus filler & retake, **SRT**, dan **Headless Shotlist**).
 
 Seluruh sidecar (`ffmpeg`, `ffprobe`, dan `deep-filter` DeepFilterNet3) dibundel secara statis di dalam paket aplikasi sehingga pengguna akhir tidak perlu menginstall Python, Homebrew, atau FFmpeg.
 
@@ -15,7 +15,7 @@ Seluruh sidecar (`ffmpeg`, `ffprobe`, dan `deep-filter` DeepFilterNet3) dibundel
 - **Klip ketekan**: `< 0,8 detik`.
 - **Jeda panjang**: keheningan di atas batas (`0,35` / `0,45` / `0,6` / `1,0 detik`).
 - **Filler & Retake** *(dengan `gemini-transcribe-1`)*: `eee`/`emm`/`anu` serta take awal yang diulang (take terakhir dipertahankan).
-- **Layar blank / hitam**, **blur**, dan **b-roll goyang terus-menerus ≥ 3 detik** (pan singkat ≤ 2 detik tetap dipertahankan).
+- **Layar blank / hitam**, **blur**, **b-roll goyang terus-menerus ≥ 3 detik**, dan **ayunan awal/akhir kamera** saat tombol rekam ditekan/dihentikan (filter **Goyang**).
 - **Shot *unpurpose***: lensa tertutup jari, terlalu silau (*overexposed*), terlalu gelap, atau bidang polos kosong (langit/lantai/tembok).
 
 ---
@@ -57,6 +57,9 @@ Hasilnya:
 ```bash
 cd app
 cargo test -p roughcut-core -p roughcut-cli
+
+# Seleksi stokshot (1 bagian utuh per klip, urut nama file saat jam kamera reset)
+cargo run -p roughcut-cli -- ~/Movies/stokshot --engine stockshot --sort name --fcpxml
 
 # Jalankan CLI hasil build
 cargo run -p roughcut-cli -- ~/Movies/shooting-wisuda

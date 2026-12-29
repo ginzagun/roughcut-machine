@@ -120,6 +120,23 @@ def probe(path: str | Path) -> Clip:
         clip.width, clip.height = w, h
         clip.codec_name = v.get("codec_name")
         clip.fps = snap_fps(_frac(v.get("avg_frame_rate")) or _frac(v.get("r_frame_rate")))
+        v_dur = None
+        if v.get("duration") is not None:
+            try:
+                vd = float(v["duration"])
+                if vd > 0:
+                    v_dur = vd
+            except (TypeError, ValueError):
+                pass
+        if v_dur is None and v.get("nb_frames") is not None:
+            try:
+                nf = int(str(v["nb_frames"]).strip())
+                if nf > 0:
+                    v_dur = nf / float(clip.fps)
+            except (TypeError, ValueError):
+                pass
+        if v_dur is not None:
+            clip.duration = v_dur
         tc = (v.get("tags", {}) or {}).get("timecode") or (fmt.get("tags", {}) or {}).get("timecode")
         if not tc:
             for s in streams:

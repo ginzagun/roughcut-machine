@@ -632,3 +632,37 @@ fn test_gemini_silence_check_does_not_skip_noisy_room() {
     };
     assert!(!should_transcribe_gemini(&no_audio, &[]));
 }
+
+#[test]
+fn test_fcpxml_asset_duration_epsilon_rounding() {
+    let td = TempDir::new("fcpxml_eps");
+    let fps = Rational::from_int(25);
+    let clip = Clip {
+        path: td.0.join("C0062.MP4"),
+        file_size: 1000,
+        duration: 17.761, // 444.025 frames at 25 fps -> must stay 444/25s, not 445/25s
+        has_video: true,
+        has_audio: true,
+        width: 1920,
+        height: 1080,
+        fps,
+        timecode_start: 0.0,
+        creation_time: None,
+        audio_channels: 2,
+        codec_name: Some("h264".into()),
+    };
+    let seg = roughcut_core::render::Segment {
+        clip_idx: 0,
+        src: clip.path.clone(),
+        has_audio: true,
+        audio_src: None,
+        start_f: 0,
+        start: 0.0,
+        frames: 444,
+    };
+    let out = td.0.join("eps.fcpxml");
+    write_fcpxml(&[seg], &[clip], &out, "eps", 1920, 1080, fps).unwrap();
+    let xml = fs::read_to_string(&out).unwrap();
+    assert!(xml.contains("duration=\"444/25s\""), "expected 444/25s in:\n{xml}");
+    assert!(!xml.contains("duration=\"445/25s\""), "unexpected +1 frame in:\n{xml}");
+}

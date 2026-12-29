@@ -14,6 +14,7 @@ use std::sync::{atomic::AtomicBool, OnceLock};
 #[serde(rename_all = "lowercase")]
 pub enum TranscribeEngine {
     Silence,
+    Stockshot,
     Gemini,
 }
 
@@ -271,7 +272,7 @@ pub fn detect_silence_black(
         cmd.arg("-i").arg(ap);
     }
 
-    if clip.has_audio {
+    if clip.has_audio && s.engine != TranscribeEngine::Stockshot {
         if audio_src.is_some() {
             cmd.args(["-map", "1:a"]);
         }
@@ -450,6 +451,55 @@ fn estimate_motion_px(prev: &[f32], curr: &[f32], w: usize, h: usize) -> (f64, f
     (dxs[mid], dys[mid])
 }
 
+/// Detect a sudden change at the tail of `delta`, shorter than the sustained shake detector.
+/// Compare luma changes against the previous second. For motion starting
+/// earlier, require a sustained burst that stays active until the end.
+/// A steady pan or one isolated flash should not qualify.
+fn tail_swing_onset(delta: &[f64], fps: f64) -> Option<usize> {
+    let span = fps.round() as usize;
+    if delta.len() < 2 * span || span < 2 {
+        return None;
+    }
+    let split = delta.len() - span;
+    let first = split.saturating_sub(span).max(span);
+    for start in first..delta.len() - 1 {
+        let anchor = start.min(split);
+        let mut prior = delta[anchor - span..anchor].to_vec();
+        prior.sort_by(f64::total_cmp);
+        let baseline = prior[span / 2];
+        let tail = &delta[start..];
+        if start < split {
+            let strong = tail.iter().take(5).any(|&d| d >= 30.0);
+            let sustained = tail[..3].iter().all(|&d| d >= (1.8 * baseline).max(17.0));
+            if !strong || !sustained || tail.iter().any(|&d| d < 12.0) {
+                continue;
+            }
+        } else {
+            let threshold = (2.1 * baseline).max(17.0);
+            if tail[0].min(tail[1]) < threshold || tail[0].max(tail[1]) < 24.0 {
+                continue;
+            }
+        }
+        // delta[i] spans samples i and i+1. Back up before the acceleration.
+        let mut onset = start;
+        while onset > first && delta[onset - 1] > (baseline * 1.4).max(9.0) {
+            onset -= 1;
+        }
+        return Some(onset);
+    }
+    None
+}
+
+fn stop_swing(delta: &[f64], fps: f64, duration: f64) -> Option<Interval> {
+    tail_swing_onset(delta, fps).map(|onset| (((onset as f64 - 0.5) / fps).max(0.0), duration))
+}
+
+fn start_swing(delta: &[f64], fps: f64, duration: f64) -> Option<Interval> {
+    let rev: Vec<f64> = delta.iter().rev().copied().collect();
+    tail_swing_onset(&rev, fps)
+        .map(|onset| (0.0, (((delta.len() - onset) as f64 + 0.5) / fps).min(duration)))
+}
+
 /// Decode low-res RGB24 frames via ffmpeg (6 fps, longest side 160 px) and compute all visual checks
 /// in one pure-Rust pass.
 pub fn detect_visual_issues(
@@ -491,6 +541,7 @@ pub fn detect_visual_issues(
     }
 
     let mut rows = Vec::with_capacity(n_frames);
+    let mut delta = Vec::new();
     let mut prev_y: Option<Vec<f32>> = None;
     let mut y_buf = vec![0.0f32; w * h];
     let n_pix = (w * h) as f64;
@@ -556,6 +607,8 @@ pub fn detect_visual_issues(
 
         let (dx_pct, dy_pct) = if s.remove_shaky {
             if let Some(ref py) = prev_y {
+                let diff = py.iter().zip(&y_buf).map(|(a, b)| (a - b).abs() as f64).sum::<f64>();
+                delta.push(diff / n_pix);
                 let (dx, dy) = estimate_motion_px(py, &y_buf, w, h);
                 (
                     (dx / w as f64) * 100.0 * motion_scale,
@@ -716,7 +769,7 @@ pub fn detect_visual_issues(
             Vec::new()
         },
         shakes: if s.remove_shaky {
-            bad_runs(
+            let mut cuts = bad_runs(
                 &times,
                 &shaky_flags,
                 1.0,
@@ -724,7 +777,14 @@ pub fn detect_visual_issues(
                 s.shake_min_len,
                 1.0,
                 Some(&unsettled),
-            )
+            );
+            if let Some(head) = start_swing(&delta, fps, clip.duration) {
+                cuts.push(head);
+            }
+            if let Some(tail) = stop_swing(&delta, fps, clip.duration) {
+                cuts.push(tail);
+            }
+            merge(&cuts, 0.0)
         } else {
             Vec::new()
         },
@@ -789,6 +849,44 @@ pub fn classify_and_finalize(an: &mut ClipAnalysis, s: &Settings) {
             "klip terlalu pendek (< 0,8 dtk)".to_string()
         } else {
             "tidak ada video".to_string()
+        };
+        return;
+    }
+
+    if s.engine == TranscribeEngine::Stockshot {
+        // One continuous shot. A room sound must never introduce a jump cut.
+        let mut bad = Vec::new();
+        if s.remove_black {
+            bad.extend_from_slice(&an.blacks);
+        }
+        if s.remove_blur {
+            bad.extend_from_slice(&an.visual.blurs);
+        }
+        if s.remove_shaky {
+            bad.extend_from_slice(&an.visual.shakes);
+        }
+        if s.remove_unpurpose {
+            bad.extend_from_slice(&an.visual.overexposed);
+            bad.extend_from_slice(&an.visual.dark);
+            bad.extend_from_slice(&an.visual.finger_covered);
+            bad.extend_from_slice(&an.visual.flat_empty);
+        }
+        let minimum = s.broll_orphan.max(s.min_segment);
+        let base = if dur > 2.0 * s.broll_trim {
+            vec![(s.broll_trim, dur - s.broll_trim)]
+        } else {
+            vec![(0.0, dur)]
+        };
+        let clean = subtract(&base, &merge(&bad, 0.0));
+        an.keep = clean.into_iter()
+            .filter(|&(a, b)| b - a >= minimum)
+            .max_by(|(a, b), (x, y)| (b - a).total_cmp(&(y - x)))
+            .into_iter().collect();
+        an.kind = if an.keep.is_empty() {
+            an.note = format!("Tidak ada stokshot utuh minimal {minimum:.2} dtk");
+            ClipKind::Dropped
+        } else {
+            ClipKind::Broll
         };
         return;
     }
@@ -869,7 +967,7 @@ pub fn classify_and_finalize(an: &mut ClipAnalysis, s: &Settings) {
         keep = subtract(&keep, &an.blacks);
     }
 
-    let min_seg = if an.kind == ClipKind::Speech {
+    let min_seg = if an.kind == ClipKind::Speech && has_asr_words {
         s.min_segment.min(0.20)
     } else {
         s.min_segment
@@ -885,5 +983,128 @@ pub fn classify_and_finalize(an: &mut ClipAnalysis, s: &Settings) {
         if an.note.is_empty() {
             an.note = "tidak ada bagian yang layak".to_string();
         }
+    }
+}
+
+#[cfg(test)]
+mod stockshot_tests {
+    use super::*;
+    use crate::rational::Rational;
+
+    fn take() -> ClipAnalysis {
+        ClipAnalysis::new(Clip {
+            path: "stock.mp4".into(),
+            file_size: 0,
+            duration: 9.6,
+            has_video: true,
+            has_audio: true,
+            width: 1920,
+            height: 1080,
+            fps: Rational::from_int(25),
+            timecode_start: 0.0,
+            creation_time: None,
+            audio_channels: 2,
+            codec_name: None,
+        })
+    }
+
+    #[test]
+    fn stockshot_keeps_ambient_gaps_and_leaves_silence_mode_unchanged() {
+        let mut clip = take();
+        clip.silences = vec![(0.0, 2.0), (2.4, 7.0), (7.4, 9.6)];
+        let mut settings = Settings::default();
+        classify_and_finalize(&mut clip, &settings);
+        assert_eq!(clip.kind, ClipKind::Speech);
+        assert_eq!(clip.keep.len(), 2);
+        settings.engine = TranscribeEngine::Stockshot;
+        classify_and_finalize(&mut clip, &settings);
+        assert_eq!(clip.kind, ClipKind::Broll);
+        assert_eq!(clip.keep, vec![(0.3, 9.6 - 0.3)]);
+    }
+
+    #[test]
+    fn stockshot_picks_longest_clean_run_without_bridging_bad_frames() {
+        let mut clip = take();
+        let settings = Settings { engine: TranscribeEngine::Stockshot, ..Settings::default() };
+        clip.blacks = vec![(3.5, 4.0)];
+        clip.visual.shakes = vec![(8.7, 9.6)];
+        classify_and_finalize(&mut clip, &settings);
+        assert_eq!(clip.keep, vec![(4.0, 8.7)]);
+        clip.visual.blurs = vec![(2.0, 7.5)];
+        classify_and_finalize(&mut clip, &settings);
+        assert!(clip.keep.is_empty());
+        assert_eq!(clip.kind, ClipKind::Dropped);
+    }
+
+    #[test]
+    fn early_swing_requires_sustained_motion() {
+        let mut delta = [8.0; 40];
+        delta[28..].copy_from_slice(&[
+            19.0, 21.0, 24.0, 31.0, 37.0, 35.0, 44.0, 30.0, 20.0, 19.0, 15.0, 14.0,
+        ]);
+        assert!(stop_swing(&delta, 6.0, 6.8).unwrap().0 < 4.7);
+        delta[35..].fill(5.0);
+        assert!(stop_swing(&delta, 6.0, 6.8).is_none());
+    }
+
+    #[test]
+    fn stop_swing_distinguishes_late_burst_from_pan_or_flash() {
+        let mut delta = [3.0; 34];
+        delta[32] = 41.0;
+        assert_eq!(stop_swing(&delta, 6.0, 5.76), None);
+        delta[31] = 32.0;
+        delta[33] = 21.0;
+        let (cut, end) = stop_swing(&delta, 6.0, 5.76).unwrap();
+        assert!((5.0..5.3).contains(&cut));
+        assert_eq!(end, 5.76);
+        assert_eq!(stop_swing(&[31.0; 34], 6.0, 5.76), None);
+        assert_eq!(stop_swing(&[], 6.0, 0.0), None);
+    }
+
+    #[test]
+    fn start_swing_detects_camera_raise_and_ignores_flash_or_pan() {
+        let mut delta = [3.0; 34];
+        delta[1] = 41.0;
+        assert_eq!(start_swing(&delta, 6.0, 5.76), None);
+        delta[0] = 24.0;
+        delta[1] = 35.0;
+        delta[2] = 28.0;
+        let (st, end) = start_swing(&delta, 6.0, 5.76).unwrap();
+        assert_eq!(st, 0.0);
+        assert!((0.4..1.0).contains(&end));
+        assert_eq!(start_swing(&[31.0; 34], 6.0, 5.76), None);
+    }
+
+    #[test]
+    fn silence_mode_enforces_min_segment_while_asr_allows_short_words() {
+        let mut clip = take();
+        clip.clip.duration = 5.0;
+        clip.silences = vec![(0.0, 1.0), (1.25, 3.0), (3.30, 5.0)];
+        let settings = Settings {
+            engine: TranscribeEngine::Silence,
+            pad_before: 0.0,
+            pad_after: 0.0,
+            min_segment: 0.35,
+            ..Settings::default()
+        };
+        classify_and_finalize(&mut clip, &settings);
+        assert_eq!(clip.kind, ClipKind::Dropped);
+        assert!(clip.keep.is_empty());
+
+        let mut asr_clip = take();
+        asr_clip.clip.duration = 5.0;
+        asr_clip.words = vec![crate::speech::Word {
+            start: 1.0,
+            end: 1.25,
+            text: "Ya".into(),
+            speaker: None,
+            status: WordStatus::Keep,
+            audio_rescued: false,
+        }];
+        let mut asr_settings = settings;
+        asr_settings.engine = TranscribeEngine::Gemini;
+        classify_and_finalize(&mut asr_clip, &asr_settings);
+        assert_eq!(asr_clip.kind, ClipKind::Speech);
+        assert_eq!(asr_clip.keep.len(), 1);
     }
 }

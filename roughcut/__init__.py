@@ -2,7 +2,7 @@
 import os
 from pathlib import Path
 
-__version__ = "2.0.0"
+__version__ = "2.1.0"
 
 # GUI MCP hosts (Claude Desktop, Antigravity, etc.) often omit Homebrew & ~/.local/bin from PATH.
 for _p in ("/opt/homebrew/bin", "/usr/local/bin", str(Path("~/.local/bin").expanduser())):

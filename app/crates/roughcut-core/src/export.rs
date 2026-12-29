@@ -103,7 +103,13 @@ pub fn write_fcpxml(
             .max()
             .unwrap_or(0);
 
-        let dur_f = 1i64.max(c.fps.mul_ceil(c.duration)).max(max_end);
+        let exact_f = c.duration * c.fps.as_f64();
+        let base_f = if (exact_f - exact_f.round()).abs() < 0.05 {
+            exact_f.round() as i64
+        } else {
+            exact_f.ceil() as i64
+        };
+        let dur_f = 1i64.max(base_f).max(max_end);
         let src_uri = file_uri(&c.path);
         let clip_name = c.path.file_name().and_then(|n| n.to_str()).unwrap_or("clip");
 

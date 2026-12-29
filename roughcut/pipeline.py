@@ -231,18 +231,24 @@ def _run(inputs, files, out_dir, name, eng, model, lang, s, render_video, fcpxml
         if denoise and clip.has_audio:
             P(base, f"Bersihkan noise {i}/{len(files)}: {f.name}")
             clean_audio[i - 1] = DN.denoise_clip(clip.path, out_dir / ".cache")
-        an.silences, an.blacks = A.detect_silence_black(clip, s, clean_audio.get(i - 1))
-        will_asr = not transcriber and eng != "silence" and clip.has_audio
-        P(base + 0.2 * span, f"{'Transkrip' if will_asr else 'Deteksi bicara'} klip {i}/{len(files)}: {f.name}")
+        if eng != "stockshot" or s.remove_black:
+            an.silences, an.blacks = A.detect_silence_black(
+                clip, s, clean_audio.get(i - 1), skip_audio=(eng == "stockshot")
+            )
+        will_asr = not transcriber and eng not in ("silence", "stockshot") and clip.has_audio
+        if eng == "stockshot":
+            P(base + 0.2 * span, f"Analisis visual stokshot {i}/{len(files)}: {f.name}")
+        else:
+            P(base + 0.2 * span, f"{'Transkrip' if will_asr else 'Deteksi bicara'} klip {i}/{len(files)}: {f.name}")
 
         looks_broll = False
-        if lite and clip.has_audio:
+        if lite and clip.has_audio and eng != "stockshot":
             pre = A.silence_speech_regions(an, s)
             if eng == "gemini":
                 looks_broll = not pre
             else:
                 looks_broll = not pre or (len(pre) == 1 and pre[0]["end"] - pre[0]["start"] > 0.95 * clip.duration)
-        if looks_broll:
+        if eng == "stockshot" or looks_broll:
             words = None
         elif transcriber:
             words = transcriber(clip)
@@ -258,7 +264,9 @@ def _run(inputs, files, out_dir, name, eng, model, lang, s, render_video, fcpxml
                 on_progress=lambda x, b=base, sp=span, m=tmsg: P(b + sp * (0.2 + 0.70 * x), m),
                 api_key=gemini_api_key, diarize=diarize)
 
-        if words is None:
+        if eng == "stockshot":
+            an.words = []
+        elif words is None:
             an.words = A.silence_speech_regions(an, s) if clip.has_audio else []
             speech_time = sum(w["end"] - w["start"] for w in an.words)
             if not an.words or (len(an.words) == 1 and speech_time > 0.95 * clip.duration):
@@ -272,7 +280,7 @@ def _run(inputs, files, out_dir, name, eng, model, lang, s, render_video, fcpxml
                 if n_fill:
                     an.note = f"{n_fill} bagian suara tak terbaca tetap dipertahankan"
 
-        is_broll = not any(w["status"] == "keep" for w in an.words)
+        is_broll = eng == "stockshot" or not any(w["status"] == "keep" for w in an.words)
         if is_broll:
             an.kind = "broll"
             if s.broll == "drop":
@@ -311,11 +319,11 @@ def _run(inputs, files, out_dir, name, eng, model, lang, s, render_video, fcpxml
         P(base + span, f"Analisis klip {i}/{len(files)}: {f.name}")
 
     P(ana_end, "Menyusun potongan")
-    retakes = A.mark_retakes([a for a in analyses], s) if eng != "silence" else []
+    retakes = A.mark_retakes([a for a in analyses], s) if eng not in ("silence", "stockshot") else []
 
     for an in analyses:
         if an.kind != "dropped":
-            A.finalize_keep(an, s)
+            A.finalize_keep(an, s, engine=eng)
 
     live = [a for a in analyses if a.kind != "dropped"]
     if not live:
@@ -328,7 +336,13 @@ def _run(inputs, files, out_dir, name, eng, model, lang, s, render_video, fcpxml
     for ci, an in enumerate(analyses):
         if an.kind == "dropped":
             continue
-        min_seg = min(s.min_segment, 0.15) if an.kind == "speech" else s.min_segment
+        has_asr_words = any(w["status"] == "keep" and w.get("text") for w in an.words)
+        if eng == "stockshot":
+            min_seg = max(s.broll_orphan, s.min_segment)
+        elif an.kind == "speech" and has_asr_words:
+            min_seg = min(s.min_segment, 0.15)
+        else:
+            min_seg = s.min_segment
         for a, b in an.keep:
             sf = round(a * FPS)
             n = int((b - sf / FPS) * FPS)
@@ -358,7 +372,7 @@ def _run(inputs, files, out_dir, name, eng, model, lang, s, render_video, fcpxml
         outputs["fcpxml"] = str(write_fcpxml(segments, [a.clip for a in analyses],
                                              out_dir / f"{name}_roughcut.fcpxml", f"{name} roughcut", W, H, FPS))
     srt_cues: list[dict] = []
-    if srt:
+    if srt and eng != "stockshot":
         p, srt_cues = write_srt_with_cues(segments, analyses, FPS, out_dir / f"{name}_roughcut.srt")
         if p:
             outputs["srt"] = str(p)
@@ -393,7 +407,7 @@ def _run(inputs, files, out_dir, name, eng, model, lang, s, render_video, fcpxml
         outputs["shotlist_md"] = str(sl_md)
 
     report = {
-        "version": "2.0.0",
+        "version": "2.1.0",
         "name": name, "mode": "ringan" if lite else "lengkap", "engine": eng,
         "format": fmt_info,
         "duration_in": round(total_in, 2), "duration_out": round(total_out, 2),

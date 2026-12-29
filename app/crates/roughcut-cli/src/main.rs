@@ -10,6 +10,7 @@ use std::sync::atomic::AtomicBool;
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum CliEngine {
     Silence,
+    Stockshot,
     Gemini,
 }
 
@@ -70,7 +71,7 @@ struct Args {
     #[arg(short, long)]
     name: Option<String>,
 
-    /// Engine transkrip (silence = offline cepat, gemini = gemini-transcribe-1 online)
+    /// Mode potong (stockshot = visual offline, silence = jeda audio, gemini = transkrip online)
     #[arg(long, value_enum, default_value_t = CliEngine::Silence)]
     engine: CliEngine,
 
@@ -188,6 +189,7 @@ fn main() -> ExitCode {
 
     let mut settings = Settings::default();
     settings.engine = match args.engine {
+        CliEngine::Stockshot => TranscribeEngine::Stockshot,
         CliEngine::Silence => TranscribeEngine::Silence,
         CliEngine::Gemini => TranscribeEngine::Gemini,
     };

@@ -247,6 +247,7 @@ pub fn run(
     let engine_label = match settings.engine {
         TranscribeEngine::Gemini => "gemini",
         TranscribeEngine::Silence => "silence",
+        TranscribeEngine::Stockshot => "stockshot",
     };
 
     on_log(&format!(
@@ -299,13 +300,23 @@ pub fn run(
         }
 
         let audio_src = clean_audio.get(&idx).map(|p| p.as_path());
-        tracker.update(
-            base + 0.10 * span,
-            &format!("Analisis audio/blank {i}/{}: {fname}", clips.len()),
-        );
-        let (silences, blacks) = detect_silence_black(&tools, clip, settings, audio_src, cancel)?;
-        an.silences = silences;
-        an.blacks = blacks;
+        if settings.engine != TranscribeEngine::Stockshot || settings.remove_black {
+            tracker.update(
+                base + 0.10 * span,
+                &format!(
+                    "{} {i}/{}: {fname}",
+                    if settings.engine == TranscribeEngine::Stockshot {
+                        "Analisis layar blank"
+                    } else {
+                        "Analisis audio/blank"
+                    },
+                    clips.len()
+                ),
+            );
+            let (silences, blacks) = detect_silence_black(&tools, clip, settings, audio_src, cancel)?;
+            an.silences = silences;
+            an.blacks = blacks;
+        }
 
         if settings.engine == TranscribeEngine::Gemini && should_transcribe_gemini(clip, &an.silences) {
             tracker.update(
@@ -403,12 +414,17 @@ pub fn run(
         if an.kind == ClipKind::Dropped {
             continue;
         }
-        let min_seg = if an.kind == ClipKind::Speech {
+        let has_asr_words = an.words.iter().any(|w| w.status == WordStatus::Keep);
+        let min_seg = if an.kind == ClipKind::Speech && has_asr_words {
             settings.min_segment.min(0.20)
         } else {
             settings.min_segment
         };
-        let min_frames = 1i64.max((min_seg * fps.as_f64()).floor() as i64);
+        let min_frames = if settings.engine == TranscribeEngine::Stockshot {
+            1i64.max((settings.broll_orphan.max(min_seg) * fps.as_f64()).floor() as i64)
+        } else {
+            1i64.max((min_seg * fps.as_f64()).floor() as i64)
+        };
 
         for &(a, b) in &an.keep {
             let sf = fps.mul_round(a);
@@ -534,7 +550,7 @@ pub fn run(
     outputs.insert("report".to_string(), md_path.clone());
 
     let report = PipelineReport {
-        version: "2.0.0",
+        version: "2.1.0",
         name: out_name,
         engine: engine_label.to_string(),
         output_dir: out_dir,

@@ -79,6 +79,7 @@ struct FfprobeStream {
     height: Option<i32>,
     channels: Option<i32>,
     duration: Option<String>,
+    nb_frames: Option<String>,
     avg_frame_rate: Option<String>,
     r_frame_rate: Option<String>,
     disposition: Option<FfprobeDisposition>,
@@ -246,6 +247,22 @@ pub fn probe(tools: &ToolPaths, path: &Path, cancel: &AtomicBool) -> Result<Clip
             .and_then(Rational::from_str_ratio)
             .or_else(|| vs.r_frame_rate.as_deref().and_then(Rational::from_str_ratio));
         clip.fps = snap_fps(raw_fps);
+
+        let stream_dur = vs
+            .duration
+            .as_deref()
+            .and_then(|s| s.parse::<f64>().ok())
+            .filter(|&d| d.is_finite() && d > 0.0)
+            .or_else(|| {
+                vs.nb_frames
+                    .as_deref()
+                    .and_then(|s| s.trim().parse::<u64>().ok())
+                    .filter(|&n| n > 0)
+                    .map(|n| n as f64 / clip.fps.as_f64())
+            });
+        if let Some(vd) = stream_dur {
+            clip.duration = vd;
+        }
 
         let tc = tag_str(vs.tags.as_ref(), "timecode")
             .or_else(|| {

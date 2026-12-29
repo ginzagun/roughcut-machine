@@ -30,10 +30,11 @@
     <section class="card options-grid">
       <div class="row-2">
         <label class="field">
-          <span>Mode Transkrip</span>
+          <span>Mode Potong</span>
           <select id="opt-engine">
             <option value="gemini" selected>Gemini Transcribe 1 (Online — SRT + Filler/Retake + Pembicara)</option>
-            <option value="silence">Offline Cepat (Tanpa Internet)</option>
+            <option value="silence">Offline • Potong Jeda Audio</option>
+            <option value="stockshot">Stokshot • Satu bagian utuh per klip (Offline)</option>
           </select>
         </label>
 
@@ -103,23 +104,33 @@
 
       <div class="row-2">
         <label class="field">
+          <span>Urutan Klip</span>
+          <select id="opt-sort">
+            <option value="time" selected>Waktu Rekam (Default)</option>
+            <option value="name">Nama File (A→Z — cocok saat jam kamera reset)</option>
+            <option value="none">Sesuai Urutan Input</option>
+          </select>
+        </label>
+
+        <label class="field">
           <span>Jeda Maksimal</span>
           <select id="opt-pause">
             <option value="0.35">Rapat (0,35 dtk)</option>
             <option value="0.60" selected>Normal (0,6 dtk)</option>
             <option value="1.00">Santai (1,0 dtk)</option>
           </select>
+          <small id="stock-note" class="field-hint" hidden>Minimal 2,5 detik per klip (abaikan jeda audio). Filter Goyang memangkas ayunan awal/akhir.</small>
         </label>
+      </div>
 
-        <div class="checks-group">
-          <div class="group-label">Filter Otomatis</div>
-          <div class="checks-wrap">
-            <label class="check"><input type="checkbox" id="chk-dedup" checked /> Duplikat</label>
-            <label class="check"><input type="checkbox" id="chk-black" checked /> Blank</label>
-            <label class="check"><input type="checkbox" id="chk-blur" checked /> Blur</label>
-            <label class="check"><input type="checkbox" id="chk-shaky" checked /> Goyang</label>
-            <label class="check"><input type="checkbox" id="chk-unpurpose" checked /> Shot gagal</label>
-          </div>
+      <div class="checks-group">
+        <div class="group-label">Filter Otomatis</div>
+        <div class="checks-wrap">
+          <label class="check"><input type="checkbox" id="chk-dedup" checked /> Duplikat</label>
+          <label class="check"><input type="checkbox" id="chk-black" checked /> Blank</label>
+          <label class="check"><input type="checkbox" id="chk-blur" checked /> Blur</label>
+          <label class="check"><input type="checkbox" id="chk-shaky" checked /> Goyang</label>
+          <label class="check"><input type="checkbox" id="chk-unpurpose" checked /> Shot gagal</label>
         </div>
       </div>
 

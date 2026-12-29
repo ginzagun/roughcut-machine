@@ -3,6 +3,7 @@
 Engines:
   mlx     - mlx-whisper large-v3-turbo (Apple Silicon, offline)
   gemini  - Google Gemini Transcribe 1 (`gemini-transcribe-1`, online, diarization + 93 langs)
+  stockshot - no transcription; visual-only single clean shot per clip (offline)
   silence - no transcription; speech regions from ffmpeg silencedetect
   auto    - mlx -> silence (offline-first; use --engine gemini for online)
 """
@@ -248,6 +249,7 @@ def available_engines() -> list[str]:
     if importlib.util.find_spec("google.genai") is not None:
         eng.append("gemini")
     eng.append("silence")
+    eng.append("stockshot")
     return eng
 
 
@@ -255,7 +257,7 @@ def resolve_engine(engine: str) -> str:
     avail = available_engines()
     if engine == "auto":
         # Auto stays offline-first (mlx -> silence) so offline runs never unexpectedly hit the network.
-        offline = [e for e in avail if e != "gemini"]
+        offline = [e for e in avail if e not in ("gemini", "stockshot")]
         return offline[0] if offline else avail[0]
     if engine not in avail:
         if engine == "gemini":
