@@ -1,4 +1,4 @@
-"""MCP server: exposes roughcut v2 to ILONA, Claude, Antigravity, any MCP harness.
+"""MCP server: exposes roughcut v2 to Claude, Antigravity, or any MCP harness.
 
 Run:  roughcut-mcp        (stdio)
 """
